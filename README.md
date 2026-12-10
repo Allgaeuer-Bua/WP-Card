@@ -56,9 +56,9 @@ Alternativ manuell in HACS hinzufügen:
 
 ### Variante 2: Manuelle Installation
 
-1. `wp-hydraulik-kaelte-steuerung-card.js` aus dem [aktuellen Release](https://github.com/Allgaeuer-Bua/WP-Card/releases) herunterladen und in `/config/www/` ablegen.
+1. `WP-Card.js` aus dem [aktuellen Release](https://github.com/Allgaeuer-Bua/WP-Card/releases) herunterladen und in `/config/www/` ablegen.
 2. In Home Assistant unter **Einstellungen → Dashboards → Ressourcen** eine neue Ressource hinzufügen:
-   - **URL:** `/local/wp-hydraulik-kaelte-steuerung-card.js`
+   - **URL:** `/local/WP-Card.js`
    - **Ressourcentyp:** `JavaScript-Modul`
 3. Browser neu laden (`Strg + F5`).
 
@@ -84,7 +84,7 @@ Die Karte bringt einen vollständigen **visuellen UI-Editor** mit aufklappbaren 
 ### Beispiel-YAML (alle Sensoren optional)
 
 ```yaml
-type: custom:wp-hydraulik-kaelte-steuerung-card
+type: custom:WP-Card
 title: Wärmepumpe · Hydraulik & Steuerung
 unit_name: aroTHERM plus
 refrigerant: R290 Propan

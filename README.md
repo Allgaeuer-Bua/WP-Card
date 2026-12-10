@@ -1,7 +1,7 @@
 # WP Hydraulik, Kälte & Steuerung Card
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
-[![GitHub Release](https://img.shields.io/github/v/release/Allgaeuer-Bua/wp-hydraulik-kaelte-steuerung-card?style=for-the-badge&color=0869d6)](https://github.com/Allgaeuer-Bua/wp-hydraulik-kaelte-steuerung-card/releases)
+[![GitHub Release](https://img.shields.io/github/v/release/Allgaeuer-Bua/WP-Card?style=for-the-badge&color=0869d6)](https://github.com/Allgaeuer-Bua/WP-Card/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-007b7e.svg?style=for-the-badge)](LICENSE)
 
 Eine eigenständige, vollständig konfigurierbare **Home Assistant Custom Card** für Wärmepumpen mit animiertem Live-Hydraulikschema, Heizungs- & Warmwassersteuerung, LPC-Leistungsbegrenzung, wählbarem Heizsystem (**Heizkörper / FBH / Kombi**), nativem **Dark Mode** und optionalem **Kältekreislauf-Tab**.

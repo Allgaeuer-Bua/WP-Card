@@ -18,8 +18,11 @@ Eine eigenständige, vollständig konfigurierbare **Home Assistant Custom Card**
 ### Hydraulik & Steuerung – Dark Mode (Fußbodenheizung / FBH)
 ![WP Hydraulik & Steuerung – Dark Mode mit Fußbodenheizung](assets/preview-hydraulik-dark-fbh.gif)
 
-### Kältekreislauf (Tab 2 – optional)
-![WP Kältekreislauf – Live-Messpunkte](assets/preview-kaeltekreislauf.gif)
+### Kältekreislauf – Light Mode (Tab 2 – optional)
+![WP Kältekreislauf – Light Mode](assets/preview-kaeltekreislauf-light.gif)
+
+### Kältekreislauf – Dark Mode (Tab 2 – optional)
+![WP Kältekreislauf – Dark Mode](assets/preview-kaeltekreislauf-dark.gif)
 
 ---
 
@@ -70,7 +73,7 @@ Die Karte bringt einen vollständigen **visuellen UI-Editor** mit aufklappbaren 
 | Option | Typ | Standard | Beschreibung |
 | :--- | :--- | :--- | :--- |
 | `title` | `string` | `Wärmepumpe · Hydraulik & Steuerung` | Überschrift der Karte |
-| `unit_name` | `string` | `Wärmepumpe` | Untertitel in der Außeneinheit (leer lassen zum Ausblenden) |
+| `unit_name` | `string` | `Wärmepumpe` | Frei eintippbarer Typ / Modellname unterhalb von „Außeneinheit“ (leer lassen zum Ausblenden) |
 | `refrigerant` | `string` | `R290` | Kältemittel-Badge im Kältekreislauf-Tab (leer lassen zum Ausblenden) |
 | `theme` | `string` | `auto` | Farbschema: `auto`, `light` oder `dark` |
 | `heating_type` | `string` | `radiator` | Heizkreis-Grafik: `radiator` (Heizkörper), `floor` (FBH) oder `both` (HK & FBH) |

@@ -56,9 +56,9 @@ Alternativ manuell in HACS hinzufügen:
 
 ### Variante 2: Manuelle Installation
 
-1. `WP-Card.js` aus dem [aktuellen Release](https://github.com/Allgaeuer-Bua/WP-Card/releases) herunterladen und in `/config/www/` ablegen.
+1. `wp-hydraulik-kaelte-steuerung-card.js` aus dem [aktuellen Release](https://github.com/Allgaeuer-Bua/WP-Card/releases) herunterladen und in `/config/www/` ablegen.
 2. In Home Assistant unter **Einstellungen → Dashboards → Ressourcen** eine neue Ressource hinzufügen:
-   - **URL:** `/local/WP-Card.js`
+   - **URL:** `/local/wp-hydraulik-kaelte-steuerung-card.js`
    - **Ressourcentyp:** `JavaScript-Modul`
 3. Browser neu laden (`Strg + F5`).
 
@@ -84,7 +84,7 @@ Die Karte bringt einen vollständigen **visuellen UI-Editor** mit aufklappbaren 
 ### Beispiel-YAML (alle Sensoren optional)
 
 ```yaml
-type: custom:WP-Card
+type: custom:wp-hydraulik-kaelte-steuerung-card
 title: Wärmepumpe · Hydraulik & Steuerung
 unit_name: aroTHERM plus
 refrigerant: R290 Propan
@@ -153,8 +153,9 @@ entities:
 ## Hinweise zur Kompatibilität
 
 - Entwickelt für Wärmepumpen in Home Assistant (z. B. **Vaillant eBUS / EEBUS**, Viessmann, Panasonic HeishaMon, Buderus/Bosch, Nibe, Stiebel Eltron u. a.).
-- Für die **Live-Fließanimation** und **Tages-Abtaustatistik** erkennt `state_enum` gängige Zustandsnamen automatisch (z. B. `heat_*`, `heating`, `hwc_*`, `hot_water`, `dhw`, `deicing_active`, `defrost`, `abtau`).
-- Wenn für `flow_rate`, `flow_actual` und `return_actual` Entitäten hinterlegt sind, berechnet die Karte beim Abtauen zusätzlich die **Abtau-Entzugsleistung** (negativ in Blau) sowie die **tägliche Abtau-Wärme in kWh**.
+- Für die **Live-Fließanimation** und **Tages-Abtaustatistik** erkennt `state_enum` gängige Zustandsnamen automatisch (z. B. `heat_*`, `heating`, `hwc_*`, `hot_water`, `dhw`, `deicing_active`, `defrost`, `abtau`, `enteis`).
+- **Abtauzeit & Abtau-Wärme:** Die tägliche Abtau-Anzahl und -Dauer werden direkt aus dem Verlauf von `state_enum` berechnet. Für die **Abtau-Wärme (kWh)** sowie den **Live-Abtau-Entzug** benötigt die Karte `flow_rate` (`l/h`, `l/min` oder `m³/h`), `flow_actual` und `return_actual` (während `RL > VL`) – oder alternativ einen `heat_power`-Sensor, der beim Abtauen negative Werte liefert. Alle verwendeten Entitäten müssen im Home-Assistant-**Recorder** aufgezeichnet werden.
+- **Steuerung & Nur-Lesen-Sensoren:** Felder wie Heizkurve, Abschalttemperatur, VL min/max, Raum SOLL, WW SOLL, Betriebsart WW oder LPC akzeptieren neben schreibbaren Entitäten (`climate`, `number`, `select`, `switch`) auch reine **`sensor`- / `binary_sensor`-Entitäten** (z. B. read-only eBUSd/MQTT) und stellen diese automatisch im Nur-Lesen-Modus dar.
 
 ---
 

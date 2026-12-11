@@ -1,4 +1,4 @@
-/* WP Hydraulik, Kälte & Steuerung · v2.0.0
+/* WP Hydraulik, Kälte & Steuerung · v2.0.1
  * Standalone Home Assistant Custom Card (HACS-ready)
  *
  * Features in v2.0.0:
@@ -12,7 +12,7 @@
  */
 
 console.info(
-  '%c WP HYDRAULIK · KÄLTE · STEUERUNG %c v2.0.0 ',
+  '%c WP HYDRAULIK · KÄLTE · STEUERUNG %c v2.0.1 ',
   'color:#fff;background:#0869d6;font-weight:700;padding:2px 6px;border-radius:4px 0 0 4px;',
   'color:#0869d6;background:#e5f2fb;font-weight:700;padding:2px 6px;border-radius:0 4px 4px 0;'
 );
@@ -81,7 +81,7 @@ function hasConfigValue(val) {
 }
 
 class WPHydraulikKaelteSteuerungCard extends HTMLElement {
-  static version = '2.0.0';
+  static version = '2.0.1';
 
   constructor() {
     super();
@@ -91,7 +91,7 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
     this._hass = null;
     this._tab = 'hydraulik';
     this._busy = new Set();
-    this._defrostStats = { count: 0, minutes: 0, kwh: 0, loaded: false };
+    this._defrostStats = { count: 0, minutes: 0, ms: 0, kwh: 0, loaded: false };
     this._defrostBusy = false;
     this._lastDefrostFetch = 0;
     this._lastMode = '';
@@ -152,7 +152,7 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
       this._setTab('hydraulik');
     }
 
-    this._defrostStats = { count: 0, minutes: 0, kwh: 0, loaded: false };
+    this._defrostStats = { count: 0, minutes: 0, ms: 0, kwh: 0, loaded: false };
     this._lastDefrostFetch = 0;
     this._paint();
     this._loadDefrostToday(true);
@@ -255,6 +255,37 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
     return keys.some((k) => this._hasCfg(k));
   }
 
+  _entityDomain(key) {
+    const src = this._entities[key];
+    const id = Array.isArray(src) ? src.find((x) => typeof x === 'string' && x.trim() !== '') : src;
+    if (typeof id !== 'string' || !id.includes('.')) return '';
+    return id.trim().split('.')[0].toLowerCase();
+  }
+
+  _isWritableNum(key) {
+    const d = this._entityDomain(key);
+    return d === 'number' || d === 'input_number';
+  }
+
+  _flowFactorToLph() {
+    const u = String(this._resolve('flow_rate').state?.attributes?.unit_of_measurement || 'l/h')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '');
+    if (u === 'l/min' || u === 'l/m') return 60;
+    if (u === 'l/s') return 3600;
+    if (u === 'm³/h' || u === 'm3/h') return 1000;
+    if (u === 'm³/min' || u === 'm3/min') return 60000;
+    return 1;
+  }
+
+  _powerFactorToKw(key) {
+    const u = String(this._resolve(key).state?.attributes?.unit_of_measurement || 'kw')
+      .trim()
+      .toLowerCase();
+    return u === 'w' ? 0.001 : 1;
+  }
+
   _resolve(key) {
     if (!this._hasCfg(key)) return { id: null, state: null };
     const src = this._entities[key];
@@ -279,7 +310,7 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
   _num(key, fallback = NaN) {
     const r = this._raw(key);
     if (r === null) return fallback;
-    const n = Number(r);
+    const n = Number(String(r).replace(',', '.'));
     return Number.isFinite(n) ? n : fallback;
   }
 
@@ -342,7 +373,7 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
   _mode() {
     const e = (this._raw('state_enum') || '').toLowerCase();
     if (!e) return 'standby';
-    if (e === 'deicing_active' || e.includes('deicing') || e.includes('defrost') || e.includes('abtau')) return 'defrost';
+    if (e === 'deicing_active' || e.includes('deicing') || e.includes('defrost') || e.includes('abtau') || e.includes('enteis')) return 'defrost';
     if (
       (e.startsWith('hwc_') || e.includes('hot_water') || e.includes('dhw') || e.includes('warmwasser')) &&
       !e.includes('blocked') && !e.includes('shutdown')
@@ -398,7 +429,7 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
     if (!hasKaelte) this._setTab('hydraulik');
 
     // Hydraulik SVG: Abtau-Box
-    const hasDefrostEnergy = hasEnum && this._hasCfg('flow_rate') && this._hasCfg('flow_actual') && this._hasCfg('return_actual');
+    const hasDefrostEnergy = hasEnum && ((this._hasCfg('flow_rate') && this._hasCfg('flow_actual') && this._hasCfg('return_actual')) || this._hasCfg('heat_power'));
     showSvg('#svg-defrost-box', hasEnum);
     if (hasEnum) {
       const dRect = r.querySelector('#defrost-bg');
@@ -498,6 +529,7 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
 
     // Rechte Spalte: Heizen Box
     const hasClimate = this._hasCfg('climate');
+    const climateDom = this._entityDomain('climate');
     const hasCurve = this._hasCfg('heat_curve');
     const hasCutoff = this._hasCfg('cutoff');
     const hasVlMin = this._hasCfg('flow_min');
@@ -507,7 +539,8 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
     showEl('#box-heizen', showHeatBox);
     showEl('#hk-badge', hasCurve);
     showEl('#heizen-setpoint', hasClimate);
-    showEl('#heizen-mode-field', hasClimate);
+    showEl('#heizen-stepper', hasClimate && ['climate', 'number', 'input_number'].includes(climateDom));
+    showEl('#heizen-mode-field', hasClimate && climateDom === 'climate');
     showEl('#heizen-details', hasHeatDetails);
     showEl('#fld-heat_curve', hasCurve);
     showEl('#fld-cutoff', hasCutoff);
@@ -527,7 +560,15 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
     showEl('#box-ww', showWwBox);
     showEl('#ww-ist-lbl', hasWwActual);
     showEl('#ww-setpoint', hasWwTarget);
+    showEl('#ww-stepper', hasWwTarget && this._isWritableNum('ww_target'));
     showEl('#fld-ww-dev', hasWwDev);
+
+    // Read-Only Status für numerische Eingabefelder (wenn als sensor.* konfiguriert)
+    for (const inp of r.querySelectorAll('[data-num]')) {
+      const writable = this._isWritableNum(inp.dataset.num);
+      inp.disabled = !writable;
+      inp.readOnly = !writable;
+    }
 
     // Rechte Spalte gesamt + Bündigkeit
     const showRightCol = showHeatBox || showWwBox;
@@ -587,7 +628,9 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
         const rawState = p?.state ?? p?.s;
         const rt = p?.last_updated ?? p?.last_changed ?? p?.lu ?? p?.lc;
         const t = typeof rt === 'number' ? (rt < 1e12 ? rt * 1000 : rt) : Date.parse(rt);
-        const v = numeric ? Number(rawState) : String(rawState ?? '').toLowerCase();
+        const v = numeric
+          ? Number(String(rawState ?? '').replace(',', '.'))
+          : String(rawState ?? '').toLowerCase();
         return { t, v };
       })
       .filter((p) => Number.isFinite(p.t) && (!numeric || Number.isFinite(p.v)))
@@ -607,7 +650,8 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
       const idFlow = this._resolve('flow_rate').id;
       const idVl = this._resolve('flow_actual').id;
       const idRl = this._resolve('return_actual').id;
-      const ids = [...new Set([idState, idFlow, idVl, idRl].filter(Boolean))];
+      const idHeat = this._resolve('heat_power').id;
+      const ids = [...new Set([idState, idFlow, idVl, idRl, idHeat].filter(Boolean))];
       if (!ids.length) return;
 
       const payload = await this._hass.callWS({
@@ -625,50 +669,90 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
       const sFlow = idFlow ? this._parseHistory(hist, idFlow, true) : [];
       const sVl = idVl ? this._parseHistory(hist, idVl, true) : [];
       const sRl = idRl ? this._parseHistory(hist, idRl, true) : [];
+      const sHeat = idHeat ? this._parseHistory(hist, idHeat, true) : [];
 
-      const isDeice = (v) => v === 'deicing_active' || v.includes('deicing') || v.includes('defrost') || v.includes('abtau');
-
-      let count = 0;
-      let prevDeice = false;
-      for (const pt of sState) {
-        const cur = isDeice(pt.v);
-        if (cur && !prevDeice) count++;
-        prevDeice = cur;
-      }
+      const isDeice = (v) =>
+        v === 'deicing_active' || v.includes('deicing') || v.includes('defrost') || v.includes('abtau') || v.includes('enteis');
 
       const startMs = startOfDay.getTime();
       const endMs = now.getTime();
-      let iSt = 0, iFl = 0, iVl = 0, iRl = 0;
+
+      // 1. Exakte Abtau-Anzahl & -Intervalle unabhängig von VL/RL/Durchfluss ermitteln
+      const windows = [];
+      let curStart = null;
+      for (const pt of sState) {
+        const active = isDeice(pt.v);
+        if (active && curStart === null) {
+          curStart = Math.max(startMs, pt.t);
+        } else if (!active && curStart !== null) {
+          const wEnd = Math.min(endMs, pt.t);
+          if (wEnd > curStart) windows.push([curStart, wEnd]);
+          curStart = null;
+        }
+      }
+      if (curStart !== null && endMs > curStart) {
+        windows.push([curStart, endMs]);
+      }
+
+      const count = windows.length;
+      const defrostMs = windows.reduce((acc, [a, b]) => acc + (b - a), 0);
+      const minutes = defrostMs > 0 ? Math.round(defrostMs / 60000) : 0;
+
+      // 2. Abtau-Wärme im 10-Sekunden-Raster über alle Abtaufenster (+90s Nachlauf für Sensor-Trägheit)
       const valAt = (arr, idxRef, t) => {
+        if (!arr.length) return [0, null];
         let i = idxRef;
         while (i + 1 < arr.length && arr[i + 1].t <= t) i++;
-        return [i, arr[i] && arr[i].t <= t ? arr[i].v : null];
+        if (arr[i].t <= t) return [i, arr[i].v];
+        if (i === 0 && arr[0].t - t <= 120000) return [0, arr[0].v];
+        return [i, null];
       };
 
-      const canCalcEnergy = Boolean(idFlow && idVl && idRl);
-      let minutes = 0;
-      let kwh = 0;
-      for (let t = startMs + 30000; t <= endMs; t += 60000) {
-        let st;
-        [iSt, st] = valAt(sState, iSt, t);
-        if (!st || !isDeice(st)) continue;
+      const flowFactor = this._flowFactorToLph();
+      const heatFactor = this._powerFactorToKw('heat_power');
+      const hasHydEnergy = Boolean(sFlow.length && sVl.length && sRl.length);
+      const hasHeatHist = Boolean(sHeat.length);
+      const stepMs = 10000;
+      const stepHours = stepMs / 3600000;
 
-        if (canCalcEnergy) {
-          let fl, vl, rl;
-          [iFl, fl] = valAt(sFlow, iFl, t);
-          [iVl, vl] = valAt(sVl, iVl, t);
-          [iRl, rl] = valAt(sRl, iRl, t);
-          if (Number.isFinite(fl) && Number.isFinite(vl) && Number.isFinite(rl) && rl > vl && fl > 0) {
-            minutes += 1;
-            const powerW = fl * (rl - vl) * 1.163;
-            kwh += powerW / 1000 / 60;
+      let iFl = 0, iVl = 0, iRl = 0, iHt = 0;
+      let kwh = 0;
+
+      if (hasHydEnergy || hasHeatHist) {
+        for (let w = 0; w < windows.length; w++) {
+          const [wStart, wEnd] = windows[w];
+          const nextStart = w + 1 < windows.length ? windows[w + 1][0] : endMs;
+          const tailEnd = Math.min(endMs, nextStart, wEnd + 90000);
+
+          for (let t = wStart + stepMs / 2; t <= tailEnd; t += stepMs) {
+            let added = false;
+            if (hasHydEnergy) {
+              let fl, vl, rl;
+              [iFl, fl] = valAt(sFlow, iFl, t);
+              [iVl, vl] = valAt(sVl, iVl, t);
+              [iRl, rl] = valAt(sRl, iRl, t);
+              const flLph = Number.isFinite(fl) ? fl * flowFactor : NaN;
+              if (Number.isFinite(flLph) && Number.isFinite(vl) && Number.isFinite(rl) && flLph > 0 && rl > vl) {
+                const powerKw = (flLph * (rl - vl) * 1.163) / 1000;
+                kwh += powerKw * stepHours;
+                added = true;
+              }
+            }
+            if (!added && hasHeatHist) {
+              let hp;
+              [iHt, hp] = valAt(sHeat, iHt, t);
+              if (Number.isFinite(hp) && hp < 0) {
+                kwh += Math.abs(hp * heatFactor) * stepHours;
+                added = true;
+              }
+            }
+            // Im Nachlauf (> wEnd) abbrechen, sobald kein Wärmeentzug mehr stattfindet
+            if (t > wEnd && !added) break;
           }
-        } else {
-          minutes += 1;
         }
       }
 
-      this._defrostStats = { count, minutes, kwh, loaded: true };
+      this._defrostStats = { count, minutes, ms: defrostMs, kwh, loaded: true };
       this._paint();
     } catch (e) {
       console.error('WP Abtau-Statistik Fehler:', e);
@@ -1142,10 +1226,10 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
 
           <div class="right-col">
             <div class="box" id="box-heizen">
-              <div class="box-head"><h3>Heizen</h3><span id="hk-badge">Heizkurve —</span></div>
+              <div class="box-head"><h3>Heizen</h3><span id="hk-badge" class="click" data-info="heat_curve">Heizkurve —</span></div>
               <div class="setpoint-box" id="heizen-setpoint">
-                <div><small>Raum SOLL</small><div class="big-temp" id="room-soll">—<span> °C</span></div></div>
-                <div class="stepper">
+                <div class="click" data-info="climate"><small>Raum SOLL</small><div class="big-temp" id="room-soll">—<span> °C</span></div></div>
+                <div class="stepper" id="heizen-stepper">
                   <button data-cstep="climate:-1">−</button>
                   <button data-cstep="climate:1">+</button>
                 </div>
@@ -1154,19 +1238,19 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
               <details id="heizen-details">
                 <summary>Heizkurve &amp; Temperaturgrenzen</summary>
                 <div class="fields-2" style="margin-top:8px">
-                  <label class="field" id="fld-heat_curve">Heizkurve<input type="number" step="0.05" data-num="heat_curve"></label>
-                  <label class="field" id="fld-cutoff">Abschalttemp.<input type="number" step="0.5" data-num="cutoff"></label>
-                  <label class="field" id="fld-flow_min">VL min.<input type="number" step="0.5" data-num="flow_min"></label>
-                  <label class="field" id="fld-flow_max">VL max.<input type="number" step="0.5" data-num="flow_max"></label>
+                  <label class="field" id="fld-heat_curve"><span class="click" data-info="heat_curve">Heizkurve</span><input type="number" step="0.05" data-num="heat_curve"></label>
+                  <label class="field" id="fld-cutoff"><span class="click" data-info="cutoff">Abschalttemp.</span><input type="number" step="0.5" data-num="cutoff"></label>
+                  <label class="field" id="fld-flow_min"><span class="click" data-info="flow_min">VL min.</span><input type="number" step="0.5" data-num="flow_min"></label>
+                  <label class="field" id="fld-flow_max"><span class="click" data-info="flow_max">VL max.</span><input type="number" step="0.5" data-num="flow_max"></label>
                 </div>
               </details>
             </div>
 
             <div class="box" id="box-ww">
-              <div class="box-head"><h3>Warmwasser</h3><span id="ww-ist-lbl">WW IST —</span></div>
+              <div class="box-head"><h3>Warmwasser</h3><span id="ww-ist-lbl" class="click" data-info="ww_actual">WW IST —</span></div>
               <div class="setpoint-box" id="ww-setpoint">
-                <div><small>WW SOLL</small><div class="big-temp" id="ww-soll-big">—<span> °C</span></div></div>
-                <div class="stepper">
+                <div class="click" data-info="ww_target"><small>WW SOLL</small><div class="big-temp" id="ww-soll-big">—<span> °C</span></div></div>
+                <div class="stepper" id="ww-stepper">
                   <button data-nstep="ww_target:-1">−</button>
                   <button data-nstep="ww_target:1">+</button>
                 </div>
@@ -1333,7 +1417,12 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
         const key = tog.dataset.toggle;
         const { id, state } = this._resolve(key);
         if (id && state) {
-          this._call(id.split('.')[0], state.state === 'on' ? 'turn_off' : 'turn_on', { entity_id: id }, key);
+          const dom = id.split('.')[0];
+          if (dom === 'switch' || dom === 'input_boolean') {
+            this._call(dom, state.state === 'on' ? 'turn_off' : 'turn_on', { entity_id: id }, key);
+          } else {
+            this._more(key);
+          }
         }
         return;
       }
@@ -1342,10 +1431,25 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
       if (cstep) {
         const [key, dirStr] = cstep.dataset.cstep.split(':');
         const { id, state } = this._resolve(key);
-        const cur = Number(state?.attributes?.temperature);
-        const step = Number(state?.attributes?.target_temp_step) || 0.5;
-        if (id && Number.isFinite(cur)) {
-          this._call('climate', 'set_temperature', { entity_id: id, temperature: Number((cur + Number(dirStr) * step).toFixed(1)) }, key);
+        if (!id || !state) return;
+        const dom = id.split('.')[0];
+        if (dom === 'climate') {
+          const cur = Number(state?.attributes?.temperature);
+          const step = Number(state?.attributes?.target_temp_step) || 0.5;
+          if (Number.isFinite(cur)) {
+            this._call('climate', 'set_temperature', { entity_id: id, temperature: Number((cur + Number(dirStr) * step).toFixed(1)) }, key);
+          }
+        } else if (dom === 'number' || dom === 'input_number') {
+          const cur = Number(String(state?.state).replace(',', '.'));
+          const step = Number(state?.attributes?.step) || 0.5;
+          const min = Number(state?.attributes?.min);
+          const max = Number(state?.attributes?.max);
+          if (Number.isFinite(cur)) {
+            let nextVal = Number((cur + Number(dirStr) * step).toFixed(1));
+            if (Number.isFinite(min)) nextVal = Math.max(min, nextVal);
+            if (Number.isFinite(max)) nextVal = Math.min(max, nextVal);
+            this._call(dom, 'set_value', { entity_id: id, value: nextVal }, key);
+          }
         }
         return;
       }
@@ -1354,15 +1458,18 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
       if (nstep) {
         const [key, dirStr] = nstep.dataset.nstep.split(':');
         const { id, state } = this._resolve(key);
-        const cur = Number(state?.state);
+        if (!id || !state) return;
+        const dom = id.split('.')[0];
+        if (dom !== 'number' && dom !== 'input_number') return;
+        const cur = Number(String(state?.state).replace(',', '.'));
         const step = Number(state?.attributes?.step) || 0.5;
         const min = Number(state?.attributes?.min);
         const max = Number(state?.attributes?.max);
-        if (id && Number.isFinite(cur)) {
+        if (Number.isFinite(cur)) {
           let nextVal = Number((cur + Number(dirStr) * step).toFixed(1));
           if (Number.isFinite(min)) nextVal = Math.max(min, nextVal);
           if (Number.isFinite(max)) nextVal = Math.min(max, nextVal);
-          this._call(id.split('.')[0], 'set_value', { entity_id: id, value: nextVal }, key);
+          this._call(dom, 'set_value', { entity_id: id, value: nextVal }, key);
         }
         return;
       }
@@ -1380,12 +1487,13 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
         const dom = id.split('.')[0];
         if (dom === 'climate') this._call('climate', 'set_hvac_mode', { entity_id: id, hvac_mode: el.value }, key);
         else if (dom === 'water_heater') this._call('water_heater', 'set_operation_mode', { entity_id: id, operation_mode: el.value }, key);
-        else this._call(dom, 'select_option', { entity_id: id, option: el.value }, key);
+        else if (dom === 'select' || dom === 'input_select') this._call(dom, 'select_option', { entity_id: id, option: el.value }, key);
       } else if (el.dataset.num) {
         const key = el.dataset.num;
         const { id } = this._resolve(key);
-        if (id && Number.isFinite(Number(el.value))) {
-          this._call(id.split('.')[0], 'set_value', { entity_id: id, value: Number(el.value) }, key);
+        const dom = id ? id.split('.')[0] : '';
+        if ((dom === 'number' || dom === 'input_number') && Number.isFinite(Number(el.value))) {
+          this._call(dom, 'set_value', { entity_id: id, value: Number(el.value) }, key);
         }
       }
     });
@@ -1455,8 +1563,9 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
 
     // Abtauen heute & Abtau-Wärme
     if (this._defrostStats.loaded) {
-      const { count, minutes, kwh } = this._defrostStats;
-      set('#s-defrost-cnt', `${count}× · ${minutes} min`);
+      const { count, minutes, ms, kwh } = this._defrostStats;
+      const durTxt = count > 0 && ms > 0 && minutes === 0 ? '< 1 min' : `${minutes} min`;
+      set('#s-defrost-cnt', `${count}× · ${durTxt}`);
       set('#s-defrost-kwh', kwh > 0.005 ? `− ${this._fmt(kwh, 2, 'kWh')}` : '0,00 kWh');
     }
 
@@ -1551,11 +1660,16 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
     const heatEl = r.querySelector('#s-heat');
     const heatLbl = r.querySelector('#s-heat-lbl');
 
-    const isExtractingDefrost =
-      mode === 'defrost' && Number.isFinite(flowRate) && Number.isFinite(rlIst) && Number.isFinite(vlIst) && rlIst > vlIst && flowRate > 0;
+    const flowRateLph = Number.isFinite(flowRate) ? flowRate * this._flowFactorToLph() : NaN;
+    const rawHeat = this._num('heat_power');
+    const heatKw = Number.isFinite(rawHeat) ? rawHeat * this._powerFactorToKw('heat_power') : NaN;
 
-    if (isExtractingDefrost) {
-      const extractKw = (flowRate * (rlIst - vlIst) * 1.163) / 1000;
+    const isExtractingHyd =
+      mode === 'defrost' && Number.isFinite(flowRateLph) && Number.isFinite(rlIst) && Number.isFinite(vlIst) && rlIst > vlIst && flowRateLph > 0;
+    const isExtractingNegHeat = mode === 'defrost' && !isExtractingHyd && Number.isFinite(heatKw) && heatKw < -0.05;
+
+    if (isExtractingHyd || isExtractingNegHeat) {
+      const extractKw = isExtractingHyd ? (flowRateLph * (rlIst - vlIst) * 1.163) / 1000 : Math.abs(heatKw);
       if (heatLbl) heatLbl.textContent = 'Abtau-Entzug';
       if (heatEl) {
         heatEl.textContent = `− ${this._fmt(extractKw, 2, 'kW')}`;
@@ -1563,16 +1677,15 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
       }
       set('#s-cop', '—');
     } else {
-      const heatKw = this._num('heat_power');
       const elW = this._num('electrical_power');
       const elU = String(this._resolve('electrical_power').state?.attributes?.unit_of_measurement || 'W').toLowerCase();
       const elKw = Number.isFinite(elW) ? (elU === 'kw' ? elW : elW / 1000) : NaN;
       if (heatLbl) heatLbl.textContent = 'Wärme';
       if (heatEl) {
-        heatEl.textContent = this._fmtEntity('heat_power', 2, 'kW');
+        heatEl.textContent = this._fmtPower('heat_power');
         heatEl.setAttribute('fill', 'var(--text-strong)');
       }
-      set('#s-cop', Number.isFinite(heatKw) && Number.isFinite(elKw) && elKw > 0.05 ? this._fmt(heatKw / elKw, 2) : '—');
+      set('#s-cop', Number.isFinite(heatKw) && Number.isFinite(elKw) && elKw > 0.05 && heatKw >= 0 ? this._fmt(heatKw / elKw, 2) : '—');
     }
 
     set('#s-vl-soll', this._fmtEntity('flow_target', 1, '°C'));
@@ -1598,15 +1711,22 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
 
     // Schalter (LPC)
     const lpcBtn = r.querySelector('[data-toggle="lpc"]');
-    const lpcSt = this._raw('lpc');
-    if (lpcBtn) lpcBtn.setAttribute('aria-pressed', String(lpcSt === 'on'));
-    set('#sw-lpc', lpcSt === 'on' ? 'Ein' : lpcSt === 'off' ? 'Aus' : '—');
+    const lpcRaw = this._raw('lpc');
+    const lpcLow = (lpcRaw || '').toLowerCase();
+    const lpcOn = ['on', 'true', '1', 'aktiv', 'active'].includes(lpcLow);
+    const lpcOff = ['off', 'false', '0', 'inaktiv', 'inactive'].includes(lpcLow);
+    if (lpcBtn) lpcBtn.setAttribute('aria-pressed', String(lpcOn));
+    set('#sw-lpc', lpcOn ? 'Ein' : lpcOff ? 'Aus' : (lpcRaw || '—'));
 
     // Heizen Controls
     if (this._hasCfg('climate')) {
       const hState = this._resolve('climate').state;
-      r.querySelector('#room-soll').innerHTML = `${this._fmt(Number(hState?.attributes?.temperature), 1)}<span> °C</span>`;
-      this._fillSelect(r.querySelector('#sel-climate'), hState?.attributes?.hvac_modes || [], hState?.state);
+      const cDom = this._entityDomain('climate');
+      const sollVal = cDom === 'climate' ? Number(hState?.attributes?.temperature) : this._num('climate');
+      r.querySelector('#room-soll').innerHTML = `${this._fmt(sollVal, 1)}<span> °C</span>`;
+      if (cDom === 'climate') {
+        this._fillSelect(r.querySelector('#sel-climate'), hState?.attributes?.hvac_modes || [], hState?.state);
+      }
     }
     if (this._hasCfg('heat_curve')) {
       set('#hk-badge', `Heizkurve ${this._fmt(this._num('heat_curve'), 2)}`);
@@ -1621,9 +1741,18 @@ class WPHydraulikKaelteSteuerungCard extends HTMLElement {
     }
     if (this._hasCfg('ww_device')) {
       const wd = this._resolve('ww_device').state;
-      const opts = wd?.attributes?.operation_list || wd?.attributes?.options || [];
-      const cur = wd?.attributes?.operation_mode ?? wd?.state;
-      this._fillSelect(r.querySelector('#sel-ww-dev'), opts, cur);
+      const wDom = this._entityDomain('ww_device');
+      const selWw = r.querySelector('#sel-ww-dev');
+      if (wDom === 'sensor') {
+        const cur = this._raw('ww_device') || '—';
+        if (selWw) selWw.disabled = true;
+        this._fillSelect(selWw, [cur], cur);
+      } else {
+        if (selWw) selWw.disabled = false;
+        const opts = wd?.attributes?.operation_list || wd?.attributes?.options || [];
+        const cur = wd?.attributes?.operation_mode ?? wd?.state;
+        this._fillSelect(selWw, opts, cur);
+      }
     }
 
     for (const inp of r.querySelectorAll('[data-num]')) {
@@ -1738,18 +1867,18 @@ const EDITOR_LABELS = Object.freeze({
   flow_rate: 'Durchfluss / Volumenstrom (l/h)',
   integral: 'Energieintegral (°min)',
 
-  climate: 'Raumheizung (Climate)',
-  heat_curve: 'Heizkurve (Number)',
-  cutoff: 'Abschalttemperatur (Number)',
-  flow_min: 'Vorlauf min. (Number)',
-  flow_max: 'Vorlauf max. (Number)',
+  climate: 'Raumheizung / Raum SOLL (Climate / Number / Sensor)',
+  heat_curve: 'Heizkurve (Number / Sensor)',
+  cutoff: 'Abschalttemperatur (Number / Sensor)',
+  flow_min: 'Vorlauf min. (Number / Sensor)',
+  flow_max: 'Vorlauf max. (Number / Sensor)',
 
   ww_actual: 'Warmwasser IST (°C)',
-  ww_target: 'Warmwasser SOLL (Number / °C)',
-  ww_device: 'Betriebsart Warmwasser (Water Heater / Select)',
+  ww_target: 'Warmwasser SOLL (Number / Sensor)',
+  ww_device: 'Betriebsart Warmwasser (Water Heater / Select / Sensor)',
 
-  lpc: 'LPC Begrenzung aktiv (Switch / Input Boolean)',
-  lpc_limit: 'LPC Leistungslimit in W (Number)',
+  lpc: 'LPC Begrenzung aktiv (Switch / Helper / Binary Sensor)',
+  lpc_limit: 'LPC Leistungslimit in W (Number / Sensor)',
 
   air_inlet: 'Lufteintrittstemperatur (°C)',
   evap_temp: 'Verdampfungstemperatur (°C)',
@@ -1852,11 +1981,11 @@ const EDITOR_SECTIONS = [
     id: 'heizen',
     title: 'Steuerung: Heizen',
     schema: [
-      { name: 'climate', selector: { entity: { domain: 'climate' } } },
-      { name: 'heat_curve', selector: { entity: { domain: ['number', 'input_number'] } } },
-      { name: 'cutoff', selector: { entity: { domain: ['number', 'input_number'] } } },
-      { name: 'flow_min', selector: { entity: { domain: ['number', 'input_number'] } } },
-      { name: 'flow_max', selector: { entity: { domain: ['number', 'input_number'] } } },
+      { name: 'climate', selector: { entity: { domain: ['climate', 'number', 'input_number', 'sensor'] } } },
+      { name: 'heat_curve', selector: { entity: { domain: ['number', 'input_number', 'sensor'] } } },
+      { name: 'cutoff', selector: { entity: { domain: ['number', 'input_number', 'sensor'] } } },
+      { name: 'flow_min', selector: { entity: { domain: ['number', 'input_number', 'sensor'] } } },
+      { name: 'flow_max', selector: { entity: { domain: ['number', 'input_number', 'sensor'] } } },
     ],
   },
   {
@@ -1865,15 +1994,15 @@ const EDITOR_SECTIONS = [
     schema: [
       { name: 'ww_actual', selector: { entity: { domain: 'sensor' } } },
       { name: 'ww_target', selector: { entity: { domain: ['number', 'input_number', 'sensor'] } } },
-      { name: 'ww_device', selector: { entity: { domain: ['water_heater', 'select', 'input_select'] } } },
+      { name: 'ww_device', selector: { entity: { domain: ['water_heater', 'select', 'input_select', 'sensor'] } } },
     ],
   },
   {
     id: 'lpc',
     title: 'Begrenzung (LPC)',
     schema: [
-      { name: 'lpc', selector: { entity: { domain: ['switch', 'input_boolean'] } } },
-      { name: 'lpc_limit', selector: { entity: { domain: ['number', 'input_number'] } } },
+      { name: 'lpc', selector: { entity: { domain: ['switch', 'input_boolean', 'binary_sensor', 'sensor'] } } },
+      { name: 'lpc_limit', selector: { entity: { domain: ['number', 'input_number', 'sensor'] } } },
     ],
   },
   {
